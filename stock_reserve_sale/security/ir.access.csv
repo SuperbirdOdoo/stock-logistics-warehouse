@@ -1,0 +1,2 @@
+id,name,model_id,group_id/id,operation,domain
+access_sale_stock_reserve,access_sale_stock_reserve,sale.stock.reserve,base.group_user,crud,
