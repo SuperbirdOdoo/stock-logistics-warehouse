@@ -1,6 +1,6 @@
 # Copyright 2013 Camptocamp SA - Guewen Baconnier
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
-from odoo import _, api, exceptions, fields, models
+from odoo import api, fields, models
 
 
 class SaleStockReserve(models.TransientModel):
@@ -20,35 +20,6 @@ class SaleStockReserve(models.TransientModel):
     def _default_location_dest_id(self):
         return self.env["stock.reservation"]._default_location_dest_id()
 
-    def _default_owner(self):
-        """If sale_owner_stock_sourcing is installed, it adds an owner field
-        on sale order lines. Use it.
-
-        """
-        model = self.env[self.env.context["active_model"]]
-        if model._name == "sale.order":
-            lines = model.browse(self.env.context["active_id"]).order_line
-        else:
-            lines = model.browse(self.env.context["active_ids"])
-
-        try:
-            owners = {line.stock_owner_id for line in lines}
-        except AttributeError:
-            return self.env["res.partner"]
-            # module sale_owner_stock_sourcing not installed, fine
-
-        if len(owners) == 1:
-            return owners.pop()
-        elif len(owners) > 1:
-            raise exceptions.UserError(
-                _(
-                    """The lines have different owners. Please reserve them
-                    individually with the reserve button on each one."""
-                )
-            )
-
-        return self.env["res.partner"]
-
     location_id = fields.Many2one(
         "stock.location", "Source Location", required=True, default=_default_location_id
     )
@@ -65,7 +36,7 @@ class SaleStockReserve(models.TransientModel):
         "at the end of the validity.",
     )
     note = fields.Text("Notes")
-    owner_id = fields.Many2one("res.partner", "Stock Owner", default=_default_owner)
+    owner_id = fields.Many2one("res.partner", "Stock Owner")
 
     def _prepare_stock_reservation(self, line):
         self.ensure_one()
@@ -128,7 +99,7 @@ class SaleStockReserve(models.TransientModel):
             if not line.is_stock_reservable:
                 continue
             vals = self._prepare_stock_reservation(line)
-            reserv = self.env["stock.reservation"].with_context(warehouse_id=line.order_id.warehouse_id.id).create(vals)
+            reserv = self.env["stock.reservation"].create(vals)
             reserv.reserve()
 
     def button_reserve(self):
