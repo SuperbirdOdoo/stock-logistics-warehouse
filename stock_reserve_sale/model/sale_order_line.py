@@ -4,7 +4,7 @@
 from odoo import api, fields, models
 from odoo.exceptions import UserError
 from odoo.tools.translate import _
-from odoo.tools import float_compare
+
 
 class SaleOrderLine(models.Model):
     _inherit = "sale.order.line"
@@ -22,37 +22,22 @@ class SaleOrderLine(models.Model):
         Reproduce get suitable rule from procurement
         to predict source location
         """
-        product = self.product_id
-        StockRoute = self.env["stock.route"]
         StockRule = self.env["stock.rule"]
-        product_routes = StockRoute.search([
-            "|",
-            ("company_id", "=", False),
-            ("company_id", "=", self.company_id.id),
-            ("product_ids", "in", product.product_tmpl_id.id),
-        ])
-        categ_routes = product.categ_id.total_route_ids.filtered(
-            lambda r: not r.company_id or r.company_id == self.company_id
-        )
-        all_routes = product_routes | categ_routes  # Use `|` for recordset union
+        product = self.product_id
+        product_route_ids = (product.route_ids + product.categ_id.total_route_ids).ids
         rules = StockRule.search(
-            [
-                ("route_id", "in", all_routes.ids),
-                "|",
-                ("company_id", "=", False),
-                ("company_id", "=", self.company_id.id),
-            ],
+            [("route_id", "in", product_route_ids)],
             order="route_sequence, sequence",
             limit=1,
         )
         if not rules:
             warehouse = self.order_id.warehouse_id
-            wh_route_ids = warehouse.route_ids.filtered(lambda r: not r.company_id or r.company_id == self.company_id).ids
+            wh_route_ids = warehouse.route_ids.ids
             domain = [
                 "|",
                 ("warehouse_id", "=", warehouse.id),
                 ("warehouse_id", "=", False),
-                ("route_id", "in", wh_route_ids),'|',("company_id", "=", False),("company_id", "=", self.company_id.id)
+                ("route_id", "in", wh_route_ids),
             ]
             rules = StockRule.search(domain, order="route_sequence, sequence", limit=1)
         return rules
@@ -124,25 +109,24 @@ class SaleOrderLine(models.Model):
                             "before changing the quantity."
                         ),
                     )
-                line.reservation_ids.write({
-                    "price_unit": line.price_unit,
-                    "product_uom_qty": line.product_uom_qty,
-                })
+                line.reservation_ids.write(
+                    {
+                        "price_unit": line.price_unit,
+                        "product_uom_qty": line.product_uom_qty,
+                    }
+                )
         return res
 
     def unlink(self):
         for line in self:
             if line.reservation_ids:
-                raise UserError(_(
-                    f"Sale order line '['{line.order_id.name}'] '{line.name}' has a "
-                    "related reservation.\n"
-                    "Please unreserve this line before delete the line"
-                ))
+                raise UserError(
+                    _(
+                        "Sale order line [%(order_name)s] "
+                        "'%(line_name)s' has a related reservation.\n"
+                        "Please unreserve this line before deleting it.",
+                        order_name=line.order_id.name,
+                        line_name=line.name,
+                    )
+                )
         return super().unlink()
-
-    def _update_line_quantity(self, values):
-        precision = self.env['decimal.precision'].precision_get('Product Unit of Measure')
-        line_products = self.filtered(lambda l: l.product_id.type == 'consu')
-        if line_products.mapped('qty_delivered') and float_compare(values['product_uom_qty'], max(line_products.mapped('qty_delivered')), precision_digits=precision) == -1:
-            raise UserError(_('The ordered quantity of a sale order line cannot be decreased below the amount already delivered. Instead, create a return in your inventory.'))
-        super()._update_line_quantity(values)
